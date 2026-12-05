@@ -1,0 +1,41 @@
+name: Deploy chess analyser
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install full Stockfish 19
+        run: |
+          mkdir -p site/engine
+          cp index.html pieces.css labels.js maia.js maia-moves.json LICENSE README.md site/
+          base=https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1
+          for f in stockfish-19-single.js stockfish-19-single.wasm; do
+            curl -fL --retry 3 "$base/$f" -o "site/engine/$f"
+          done
+      - name: Install Maia-3 and its runtime
+        run: |
+          curl -fL --retry 3 https://raw.githubusercontent.com/CSSLab/maia-platform-frontend/a6e52f5c811ee18863cb2f0e81f2433a5b9905de/public/maia3/maia3_simplified.onnx -o site/engine/maia3.onnx
+          npm pack onnxruntime-web@1.22.0
+          tar -xzf onnxruntime-web-1.22.0.tgz
+          mkdir -p site/ort
+          cp package/dist/ort.wasm.min.js package/dist/ort-wasm* site/ort/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
