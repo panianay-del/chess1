@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Human vs Stockfish 19</title>
+<link rel="stylesheet" href="pieces.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:#171a1f;color:#e8eaed;font:15px system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 12px}
+main{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+#wrap{position:sticky;top:8px;z-index:1;flex:none;width:min(calc(100vw - 56px),calc(100vh - 100px),720px);aspect-ratio:1;margin:0 0 24px 24px}
+@media(max-width:700px){#wrap{position:relative;top:0;width:calc(100vw - 56px)}}
+#ranks,#files{position:absolute;display:flex;font:bold 14px system-ui;color:#c9ced6}
+#ranks{left:-22px;top:0;bottom:0;width:18px;flex-direction:column}
+#files{left:0;right:0;bottom:-22px;height:18px}
+#ranks span,#files span{flex:1;display:flex;align-items:center;justify-content:center}
+:root{--light:#f0d9b5;--dark:#b58863}
+#board{display:grid;grid-template:repeat(8,minmax(0,1fr))/repeat(8,minmax(0,1fr));width:100%;height:100%;border-radius:4px;overflow:hidden}
+.sq{position:relative;min-width:0;min-height:0;cursor:pointer;user-select:none}
+.cg-wrap{display:block;position:absolute;inset:0}.cg-wrap piece{display:block;width:100%;height:100%;background-size:cover}
+
+.l{background:var(--light)}.d{background:var(--dark)}
+.sq.chk{background:radial-gradient(circle,#ff2b2b 0,#e83a3a 35%,transparent 75%),#b58863}
+.sq.tgt::after{content:"";position:absolute;inset:36%;border-radius:50%;background:rgba(20,60,20,.4);z-index:2}
+.sq.tgt.cap::after{inset:3%;background:none;border:5px solid rgba(20,60,20,.4)}
+.l.last{background:#cdd26a}.d.last{background:#aaa23a}
+.sel{box-shadow:inset 0 0 0 4px #f5c518}
+svg{position:absolute;inset:0;pointer-events:none}
+aside{flex:1;min-width:280px;max-width:460px}
+.card{background:#232830;border-radius:10px;padding:12px;margin-bottom:12px}
+label{display:block;margin:8px 0 2px}
+input[type=range],textarea,select{width:100%}
+textarea{background:#171a1f;color:#e8eaed;border:1px solid #444;border-radius:6px}
+button{background:#39414d;color:#fff;border:0;border-radius:6px;padding:8px 12px;margin:4px 4px 0 0;cursor:pointer}
+button:disabled{opacity:.5}
+#types button{min-width:30%}
+.red{color:#ff6b6b}.blue{color:#5aa9ff}
+small{color:#a0a7b1}
+</style>
+</head>
+<body>
+<h1>Chess Analyser: <span class="red">Human 600–900</span> vs <span class="blue">Stockfish 19</span></h1>
+<main>
+<div id="wrap"><div id="board"></div><div id="ranks"></div><div id="files"></div><svg id="arrows" viewBox="0 0 8 8" width="100%" height="100%"></svg></div>
+<aside>
+<div class="card">
+  <div style="height:12px;background:#111;border:1px solid #555;border-radius:6px;overflow:hidden"><div id="bar" style="height:100%;width:50%;background:#eee;transition:width .4s"></div></div>
+  <small>Evaluation bar: White’s winning chances</small>
+  <div id="status">Loading Stockfish 19…</div>
+  <p class="blue" id="best">Best move: –</p>
+  <p class="red" id="human">Human move: –</p>
+  <p id="likely"></p>
+  <small id="maia">Loading Maia…</small><br>
+  <small id="avg"></small>
+</div>
+<div class="card">
+  <b>Your moves, graded</b><div id="log" style="max-height:260px;overflow:auto"></div>
+</div>
+<div class="card">
+  <b>Show me a move</b><div id="types"></div>
+  <p id="shown"></p>
+  <p id="played"></p>
+</div>
+<div class="card">
+  <label>Human rating: <b id="rv">750</b></label>
+  <input type="range" id="rating" min="600" max="900" step="50" value="750">
+  <label>Target accuracy: <b id="av">86</b>%</label>
+  <input type="range" id="acc" min="30" max="100" value="86">
+  <label>Human move style</label>
+  <select id="style"><option value="pure">Realistic: most likely move at this rating</option><option value="target">Likely move near my target accuracy</option></select>
+  <label>Stockfish thinking time</label>
+  <select id="time"><option value="1500">1.5 seconds</option><option value="4000" selected>4 seconds</option><option value="10000">10 seconds</option></select>
+  <label>Board colours</label>
+  <select id="theme"><option value="#f0d9b5,#b58863">Brown (Lichess style)</option><option value="#eeeed5,#6f9454">Green</option><option value="#dee3e6,#8ca2ad">Blue</option></select>
+  <label>Mode</label>
+  <select id="mode"><option value="a">Analyse (I move both sides)</option><option value="b">I am White, red bot plays Black</option><option value="w">I am Black, red bot plays White</option></select>
+  <button id="go">Analyse</button><button id="undo">Undo</button><button id="flip">Flip</button><button id="reset">New board</button><button id="copy">Copy FEN</button>
+</div>
+<div class="card">
+  <label>Paste FEN or PGN</label>
+  <textarea id="text" rows="4"></textarea>
+  <button id="load">Load</button>
+  <small>After loading a PGN, press Undo to step back through the game.</small>
+</div>
+<div class="card">
+  <b>Full-strength Stockfish 19 (recommended)</b><br>
+  <small>The lite engine loads automatically. For the full one (about 99 MB), download <a class="blue" href="https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.1" target="_blank" rel="noopener">stockfish-19-single.js and stockfish-19-single.wasm</a>, then select both here.</small>
+  <input type="file" id="files" multiple accept=".js,.wasm">
+</div>
+</aside>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="ort/ort.wasm.min.js"></script>
+<script src="maia.js"></script>
+<script src="labels.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const CDN='https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/stockfish-19-lite-single';
+const GLYPH={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'};
+let game,engine=null,ready=false,flipped=false,selected=null,arrows={};
+let token=0,queue=Promise.resolve(),listener=null,botAcc=[];
+
+/* ---------- engine ---------- */
+async function startEngine(jsBlob,wasmBlob,name,path){
+  token++; ready=false; $('status').textContent='Loading '+name+'…';
+  if(engine){engine.postMessage('stop'); if(listener)listener('bestmove (none)');}
+  await queue;
+  if(engine)engine.terminate();
+  const url=path||URL.createObjectURL(new Blob([jsBlob],{type:'text/javascript'}))+'#'+
+    encodeURIComponent(URL.createObjectURL(new Blob([wasmBlob],{type:'application/wasm'})));
+  engine=new Worker(url);
+  engine.onerror=()=>$('status').textContent='Engine failed to start. Try Chrome or Edge.';
+  engine.onmessage=e=>String(e.data).split('\n').forEach(l=>listener&&listener(l));
+  await send(['uci'],'uciok');
+  await send(['setoption name Hash value 64','isready'],'readyok');
+  ready=true; $('status').textContent=name+' ready';
+  analyse();
+}
+function send(cmds,until,onLine){
+  return new Promise(res=>{
+    listener=l=>{onLine&&onLine(l); if(l.startsWith(until)){listener=null;res(l);}};
+    cmds.forEach(c=>engine.postMessage(c));
+  });
+}
+async function search(fen,multipv,go){
+  const lines={};
+  await send(['setoption name MultiPV value '+multipv,'position fen '+fen,go],'bestmove',l=>{
+    const m=l.match(/ multipv (\d+) score (cp|mate) (-?\d+).*? pv (\S+)/);
+    if(m&&!/bound/.test(l)){
+      const cp=m[2]==='cp'?+m[3]:(+m[3]>0?10000:-10000);
+      lines[m[1]]={move:m[4],cp,mate:m[2]==='mate'?+m[3]:null};
+    }
+  });
+  return Object.values(lines);
+}
+
+/* ---------- accuracy and human choice ---------- */
+const winPct=cp=>50+50*(2/(1+Math.exp(-0.00368208*cp))-1);
+const accuracy=(bestCp,cp)=>Math.max(0,Math.min(100,103.1668*Math.exp(-0.04354*Math.max(0,winPct(bestCp)-winPct(cp)))-3.1669));
+
+let maiaReady=false,current=null,shownType=null,shownIndex=0;
+const typeInfo=id=>Labels.TYPES.find(t=>t[0]===id);
+function renderTypes(){
+  $('types').innerHTML='';
+  for(const [id,sym,name,col] of Labels.TYPES){
+    const b=document.createElement('button'),n=current?current.cands.filter(c=>c.type===id).length:0;
+    b.textContent=`${sym} ${name} (${n})`;b.style.background=col;b.disabled=!current;
+    if(!n)b.style.opacity=.45;
+    b.onclick=()=>showType(id);$('types').appendChild(b);
+  }
+}
+function showType(id){
+  const [,sym,name,col]=typeInfo(id);
+  const list=current.cands.filter(c=>c.type===id).sort((a,b)=>b.p-a.p||b.cp-a.cp);
+  shownIndex=shownType===id?shownIndex+1:0;shownType=id;
+  if(!list.length){delete arrows.pick;draw();$('shown').textContent=`No ${name} move in this position.`;return;}
+  const i=shownIndex%list.length,c=list[i];
+  arrows={pick:{from:c.info.from,to:c.info.to,color:col}};selected=null;draw();
+  $('shown').textContent=`${sym} ${name}: ${c.info.san}, accuracy ${c.acc.toFixed(1)}% (${i+1} of ${list.length}${list.length>1?', click again for the next':''})`;
+}
+function pickHuman(cands,target){
+  const byLikely=(a,b)=>b.p-a.p;
+  if(maiaReady&&$('style').value==='pure')return [...cands].sort(byLikely)[0];
+  if(!maiaReady)return [...cands].sort((a,b)=>Math.abs(a.acc-target)-Math.abs(b.acc-target))[0];
+  const top=Math.max(...cands.map(c=>c.p));
+  const natural=cands.filter(c=>c.p>=Math.min(.03,top)); // never pick moves humans almost never play
+  const score=c=>c.p*Math.exp(-(((c.acc-target)/10)**2))+1e-9*(100-Math.abs(c.acc-target));
+  return natural.sort((a,b)=>score(b)-score(a))[0];
+}
+
+/* ---------- analysis ---------- */
+const parse=u=>({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
+function describe(fen,u){const g=new Chess(fen);return g.move(parse(u));}
+
+const cache=new Map();let made=[];
+async function evaluate(fen,my){
+  const key=[fen,$('rating').value,$('time').value,maiaReady].join('|');
+  if(cache.has(key))return cache.get(key);
+  const legal=new Chess(fen).moves().length;
+  const top=(await search(fen,1,'go movetime '+$('time').value))[0];
+  if(my!==token||!top)return null;
+  if(fen===game.fen()){arrows.blue=describe(fen,top.move);draw();}
+  const all=await search(fen,legal,'go depth 10 movetime 8000');
+  if(my!==token||!all.length)return null;
+  const ref=Math.max(...all.map(x=>x.cp));
+  const cands=all.map(x=>({u:x.move,cp:x.move===top.move?ref:x.cp,info:describe(fen,x.move),acc:x.move===top.move?100:Math.min(99,accuracy(ref,x.cp))}));
+  if(maiaReady){const probs=await Maia.predict(fen,+$('rating').value);cands.forEach(c=>c.p=probs[c.u]||0);}
+  else cands.forEach(c=>c.p=0);
+  if(my!==token)return null;
+  Labels.classify(fen,cands,top.move,winPct);
+  const res={fen,top,cands};cache.set(key,res);return res;
+}
+function verdict(m){
+  const c=m.cand,[,sym,name]=typeInfo(c.type),rating=$('rating').value;
+  const rank=1+m.res.cands.filter(x=>x.p>c.p).length,likely=[...m.res.cands].sort((a,b)=>b.p-a.p)[0];
+  const human=m.hasMaia?`Human predictor (${m.rating}): ${(c.p*100).toFixed(1)}% play this, choice #${rank}. Most expected: ${likely.info.san} ${(likely.p*100).toFixed(0)}%.`:'Human predictor not loaded.';
+  const best=m.res.cands.find(x=>x.u===m.res.top.move);
+  return {head:`${m.label} ${sym} ${name} (accuracy ${c.acc.toFixed(1)}%)`,human,best:c.u===best.u?'You found Stockfish’s top move.':`Stockfish preferred ${best.info.san}.`};
+}
+function renderLog(){
+  const box=$('log');box.innerHTML='';
+  for(const m of [...made].reverse()){
+    const d=document.createElement('p');
+    if(!m.cand){d.textContent=`${m.label}: grading…`;}
+    else{const v=verdict(m);d.style.borderLeft='4px solid '+typeInfo(m.cand.type)[3];d.style.paddingLeft='8px';
+      for(const t of [v.head,v.human,v.best]){const line=document.createElement('div');line.textContent=t;d.appendChild(line);}}
+    box.appendChild(d);
+  }
+  const last=made[made.length-1];
+  $('played').textContent=last?(last.cand?'Last move: '+verdict(last).head:'Grading your last move…'):'';
+}
+function record(fen,mv){
+  const n=fen.split(' ')[5],side=fen.split(' ')[1];
+  made.push({fen,u:mv.from+mv.to+(mv.promotion||''),to:mv.to,after:game.fen(),label:`${n}${side==='w'?'.':'...'} ${mv.san}`});
+  renderLog();
+}
+async function gradePending(my){
+  for(const m of made.filter(x=>!x.cand)){
+    $('status').textContent='Grading '+m.label+'…';
+    const res=await evaluate(m.fen,my);
+    if(!res)return;
+    m.res=res;m.cand=res.cands.find(c=>c.u===m.u);m.rating=$('rating').value;m.hasMaia=maiaReady;
+    renderLog();draw();
+  }
+}
+
+function analyse(){
+  const my=++token;
+  arrows={}; draw(); $('likely').textContent='';
+  current=null;shownType=null;$('shown').textContent='';renderTypes();
+  $('best').textContent='Best move: –'; $('human').textContent='Human move: –';
+  if(!ready)return;
+  if(listener)engine.postMessage('stop');
+  queue=queue.then(async()=>{
+    if(my!==token)return;
+    await gradePending(my);
+    if(my!==token)return;
+    if(game.game_over()){
+      $('status').textContent=game.in_checkmate()?'Checkmate':'Draw / game over';return;
+    }
+    const fen=game.fen();
+    $('status').textContent='Stockfish 19 is thinking…';
+    const res=await evaluate(fen,my);
+    if(!res)return;
+    const {top,cands}=res,best=describe(fen,top.move);
+    arrows.blue=best;draw();
+    $('bar').style.width=winPct(game.turn()==='w'?top.cp:-top.cp)+'%';
+    const score=top.mate!==null?'mate '+top.mate:(top.cp/100).toFixed(2);
+    $('best').textContent=`Best move: ${best.san} (${score}, for side to move)`;
+    if(maiaReady)$('likely').textContent='Most likely at this rating: '+[...cands].sort((a,b)=>b.p-a.p).slice(0,3)
+      .map(c=>`${c.info.san} ${(c.p*100).toFixed(0)}% (${typeInfo(c.type)[2]})`).join(', ');
+    current={fen,cands};renderTypes();
+    const mode=$('mode').value,botTurn=mode===game.turn();
+    let target=+$('acc').value;
+    const h=pickHuman(cands,target);
+    arrows.red=h.info; draw();
+    $('human').textContent=`Human move (${$('rating').value}): ${h.info.san}, accuracy ${h.acc.toFixed(1)}%`;
+    $('status').textContent='Done';
+    if(botTurn){
+      await new Promise(r=>setTimeout(r,1200));
+      if(my!==token)return;
+      botAcc.push(h.acc);
+      const botMove=game.move(parse(h.u)); selected=null; record(fen,botMove);
+      $('avg').textContent=`Bot average accuracy: ${(botAcc.reduce((a,b)=>a+b,0)/botAcc.length).toFixed(1)}% over ${botAcc.length} moves. Last move: ${h.info.san}`;
+      setTimeout(analyse,0);
+    }
+  }).catch(e=>{$('status').textContent='Error: '+e.message;});
+}
+
+/* ---------- board ---------- */
+function xy(sq){let x=sq.charCodeAt(0)-97,y=8-+sq[1];if(flipped){x=7-x;y=7-y}return[x+.5,y+.5];}
+function draw(){
+  const b=$('board');b.innerHTML='';
+  const targets=selected?game.moves({square:selected,verbose:true}).map(m=>m.to):[];
+  for(let i=0;i<64;i++){
+    const k=flipped?63-i:i,f=k%8,r=8-Math.floor(k/8),sq='abcdefgh'[f]+r,p=game.get(sq),el=document.createElement('div');
+    el.className=`sq ${(f+r)%2?'d':'l'}${sq===selected?' sel':''}${targets.includes(sq)?' tgt':''}`;
+    const names={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
+    if(p){el.innerHTML=`<span class="cg-wrap"><piece class="${names[p.type]} ${p.color==='w'?'white':'black'}"></piece></span>`;el.draggable=true;
+      el.ondragstart=e=>{e.dataTransfer.setData('text',sq);selected=null;setTimeout(()=>{},0);};}
+    el.ondragover=e=>e.preventDefault();
+    el.ondrop=e=>{e.preventDefault();const from=e.dataTransfer.getData('text');if(game.get(from)&&game.get(from).color===game.turn()){selected=from;click(sq);}};
+    const hist=game.history({verbose:true}).pop();
+    if(hist&&(hist.from===sq||hist.to===sq))el.classList.add('last');
+    const last=made[made.length-1];
+    if(last&&last.cand&&last.to===sq&&last.after===game.fen()){
+      const [,sym,name,col]=typeInfo(last.cand.type),tag=document.createElement('i');
+      tag.textContent=sym;tag.title=name;tag.style.cssText=`position:absolute;z-index:2;top:0;right:0;background:${col};color:#fff;font:bold 12px system-ui;padding:2px 4px;border-radius:8px`;
+      el.appendChild(tag);
+    }
+    if(targets.includes(sq)&&p)el.classList.add('cap');
+    if(p&&p.type==='k'&&p.color===game.turn()&&game.in_check())el.classList.add('chk');
+    el.title=sq;el.onclick=()=>click(sq);b.appendChild(el);
+  }
+  const order=a=>(flipped?[...a].reverse():a).map(x=>`<span>${x}</span>`).join('');
+  $('ranks').innerHTML=order([...'87654321']);$('files').innerHTML=order([...'abcdefgh']);
+  let s='';
+  for(const [key,col,w] of [['blue','#1e88ff',.22],['red','#ff2d2d',.11],['pick',arrows.pick&&arrows.pick.color,.2]]){
+    const m=arrows[key];if(!m)continue;
+    const [x1,y1]=xy(m.from),[x2,y2]=xy(m.to),a=Math.atan2(y2-y1,x2-x1);
+    const ex=x2-.3*Math.cos(a),ey=y2-.3*Math.sin(a);
+    const pt=d=>`${ex+.24*Math.cos(a+d)},${ey+.24*Math.sin(a+d)}`;
+    s+=`<g opacity=".85"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="${w}"/><polygon points="${pt(0)} ${pt(2.3)} ${pt(-2.3)}" fill="${col}"/></g>`;
+  }
+  $('arrows').innerHTML=s;
+}
+function click(sq){
+  if($('mode').value===game.turn())return;
+  if(selected){
+    const opts=game.moves({square:selected,verbose:true}).filter(m=>m.to===sq);
+    if(opts.length){
+      let promo;
+      if(opts[0].promotion)promo=(prompt('Promote to q, r, b or n','q')||'q').toLowerCase();
+      const fen=game.fen(),moved=game.move({from:selected,to:sq,promotion:/^[qrbn]$/.test(promo)?promo:'q'});
+      if(moved){record(fen,moved);selected=null;analyse();return;}
+    }
+  }
+  const p=game.get(sq);selected=p&&p.color===game.turn()?sq:null;draw();
+}
+
+/* ---------- controls ---------- */
+function newGame(){made=[];renderLog();game=new Chess();selected=null;botAcc=[];$('avg').textContent='';analyse();}
+$('rating').oninput=e=>$('rv').textContent=e.target.value;
+$('acc').oninput=e=>$('av').textContent=e.target.value;
+$('rating').onchange=$('acc').onchange=$('time').onchange=$('style').onchange=()=>{botAcc=[];analyse();};
+$('mode').onchange=()=>{botAcc=[];flipped=$('mode').value==='w';selected=null;analyse();};
+$('go').onclick=analyse;
+$('reset').onclick=newGame;
+function setTheme(v){const [l,d]=v.split(',');document.documentElement.style.setProperty('--light',l);document.documentElement.style.setProperty('--dark',d);}
+$('theme').onchange=e=>{setTheme(e.target.value);try{localStorage.setItem('theme',e.target.value)}catch{}};
+try{const v=localStorage.getItem('theme');if(v){$('theme').value=v;setTheme(v);}}catch{}
+$('copy').onclick=()=>navigator.clipboard.writeText(game.fen()).then(()=>$('status').textContent='FEN copied',()=>$('text').value=game.fen());
+document.onkeydown=e=>{if(e.key==='ArrowLeft'&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))$('undo').click();};
+$('flip').onclick=()=>{flipped=!flipped;draw();};
+$('undo').onclick=()=>{
+  game.undo();
+  if($('mode').value===game.turn()){game.undo();}
+  while(made.length&&made[made.length-1].fen.split(' ').slice(0,2).join()!==game.fen().split(' ').slice(0,2).join()&&+made[made.length-1].fen.split(' ')[5]>=+game.fen().split(' ')[5])made.pop();
+  if(made.length&&made[made.length-1].fen===game.fen())made.pop();
+  renderLog();botAcc.pop();selected=null;analyse();
+};
+$('load').onclick=()=>{
+  const t=$('text').value.trim(),g=new Chess();
+  if(g.load(t)||g.load_pgn(t,{sloppy:true})){game=g;made=[];renderLog();selected=null;botAcc=[];analyse();}
+  else $('status').textContent='That FEN or PGN could not be read.';
+};
+$('files').onchange=async e=>{
+  const f=[...e.target.files],js=f.find(x=>x.name.endsWith('.js')),wasm=f.find(x=>x.name.endsWith('.wasm'));
+  if(!js||!wasm){$('status').textContent='Select both the .js and the .wasm file together.';return;}
+  startEngine(js,wasm,'Stockfish 19 full');
+};
+
+if(typeof Chess==='undefined'){$('status').textContent='Could not load. Check your internet connection.';}
+else{
+  renderTypes();
+  newGame();
+  Maia.load().then(()=>{maiaReady=true;$('maia').textContent='Maia-3 human model ready';analyse();})
+    .catch(()=>$('maia').textContent='Maia not loaded (it works on the published site). The red move is picked by accuracy only.');
+  const FULL='engine/stockfish-19-single';
+  const lite=()=>Promise.all(['.js','.wasm'].map(x=>fetch(CDN+x).then(r=>{if(!r.ok)throw Error(r.status);return r.blob();})))
+    .then(([j,w])=>startEngine(j,w,'Stockfish 19 lite'))
+    .catch(()=>$('status').textContent='Could not download Stockfish 19. Check your internet, or select the engine files below.');
+  fetch(FULL+'.wasm',{method:'HEAD'}).then(r=>{
+    if(!r.ok)throw Error(r.status);
+    return startEngine(null,null,'Stockfish 19 full (first load is about 99 MB)',FULL+'.js');
+  }).catch(lite);
+}
+</script>
+</body>
+</html>
